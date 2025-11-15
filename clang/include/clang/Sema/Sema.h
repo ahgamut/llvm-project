@@ -909,6 +909,7 @@ class Sema final : public SemaBase {
   // 34. FixIt Helpers (SemaFixItUtils.cpp)
   // 35. Function Effects (SemaFunctionEffects.cpp)
   // 36. C++ Expansion Statements (SemaExpand.cpp)
+  // 37. AST Rewriting for -fportcosmo (SemaPortCosmo.cpp)
 
   /// \name Semantic Analysis
   /// Implementations are in Sema.cpp
@@ -11071,6 +11072,7 @@ public:
 
   StmtResult ActOnDeclStmt(DeclGroupPtrTy Decl, SourceLocation StartLoc,
                            SourceLocation EndLoc);
+  StmtResult RewriteStaticDeclStmt(Stmt *S);
   void ActOnForEachDeclStmt(DeclGroupPtrTy Decl);
 
   /// DiagnoseUnusedExprResult - If the statement passed in is an expression
@@ -11127,6 +11129,8 @@ public:
                                     SourceLocation RParenLoc);
   StmtResult ActOnFinishSwitchStmt(SourceLocation SwitchLoc, Stmt *Switch,
                                    Stmt *Body);
+  StmtResult RewriteSwitchToIfStmt(SourceLocation SwitchLoc, Stmt *Switch,
+                                   Stmt *Body, bool CaseListIsIncomplete);
 
   /// DiagnoseAssignmentEnum - Warn if assignment to enum is a constant
   /// integer not in the range of enum values.

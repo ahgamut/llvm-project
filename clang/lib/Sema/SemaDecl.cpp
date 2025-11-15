@@ -14299,8 +14299,8 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
     // static storage duration shall be constant expressions or string literals.
     } else if (VDecl->getStorageClass() == SC_Static) {
       // Avoid evaluating the initializer twice for constexpr variables. It will
-      // be evaluated later.
-      if (!VDecl->isConstexpr())
+      // be evaluated later. PortCosmo rewrites non-constant initializers later.
+      if (!VDecl->isConstexpr() && !getLangOpts().PortCosmo)
         CheckForConstantInitializer(Init);
 
       // C89 is stricter than C99 for aggregate initializers.
@@ -14419,7 +14419,7 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
 
     // C99 6.7.8p4. All file scoped initializers need to be constant.
     // Avoid duplicate diagnostics for constexpr variables.
-    if (!getLangOpts().CPlusPlus && !VDecl->isInvalidDecl() &&
+    if (!getLangOpts().CPlusPlus && !getLangOpts().PortCosmo && !VDecl->isInvalidDecl() &&
         !VDecl->isConstexpr())
       CheckForConstantInitializer(Init);
   }
