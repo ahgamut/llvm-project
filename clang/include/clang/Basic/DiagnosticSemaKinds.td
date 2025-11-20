@@ -127,8 +127,6 @@ def note_cast_to_void : Note<"cast expression to void to silence warning">;
 def note_cast_operand_to_int : Note<"cast one or both operands to int to silence this warning">;
 
 // Constant expressions
-def note_expr_not_ice : Note<
-  "expression is not an integer constant expression">;
 def err_expr_not_ice : Error<
   "expression is not an %select{integer|integral}0 constant expression">;
 def ext_expr_not_ice : Extension<
@@ -14369,4 +14367,11 @@ def err_cuda_device_kernel_launch_not_supported
 def err_cuda_device_kernel_launch_require_rdc
     : Error<"kernel launch from __device__ or __global__ function requires "
             "relocatable device code (i.e. requires -fgpu-rdc)">;
+
+// PortCosmo diagnostics
+def note_expr_not_ice : Note<
+  "expression is not an integer constant expression">;
+def note_nonconst_switch : Note<"rewriting switch with non-const cases">;
+def note_nonconst_initializer : Note<
+  "rewriting initializer with non-const elements">;
 } // end of sema component.
