@@ -14303,7 +14303,6 @@ void Sema::AddInitializerToDecl(Decl *RealDecl, Expr *Init, bool DirectInit) {
       if (!VDecl->isConstexpr()) {
         if (getLangOpts().PortCosmo) {
           // TODO (ahgamut): diagnostic note / warning here
-          Diag(VDecl->getBeginLoc(), diag::note_nonconst_initializer);
         } else {
           CheckForConstantInitializer(Init);
         }
