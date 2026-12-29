@@ -545,9 +545,32 @@ Sema::ActOnCaseExpr(SourceLocation CaseLoc, ExprResult Val) {
     if (getLangOpts().CPlusPlus11) {
       // C++11 [stmt.switch]p2: the constant-expression shall be a converted
       // constant expression of the promoted type of the switch condition.
-      llvm::APSInt TempVal;
-      return CheckConvertedConstantExpression(E, CondType, TempVal,
-                                              CCEKind::CaseValue);
+      if (!getLangOpts().PortCosmo) {
+        llvm::APSInt TempVal;
+        return CheckConvertedConstantExpression(E, CondType, TempVal,
+                                                CCEKind::CaseValue);
+      }
+
+      ExprResult Converted =
+          BuildConvertedConstantExpression(E, CondType, CCEKind::CaseValue);
+      if (Converted.isInvalid() || Converted.get()->isValueDependent())
+        return Converted;
+
+      // Preserve conversion diagnostics, but tentatively evaluate the
+      // converted expression so portcosmo can rewrite non-constant cases.
+      APValue Value;
+      ExprResult Result;
+      {
+        TentativeAnalysisScope DisableDiag(*this);
+        Result = EvaluateConvertedConstantExpression(
+            Converted.get(), CondType, Value, CCEKind::CaseValue, true,
+            APValue());
+      }
+      if (Result.isInvalid()) {
+        sws->setNonConstCaseExists();
+        return ExprResult(E);
+      }
+      return Result;
     }
 
     ExprResult ER = E;
