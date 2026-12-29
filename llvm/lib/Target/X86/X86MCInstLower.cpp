@@ -790,6 +790,29 @@ static void emitX86Nops(MCStreamer &OS, unsigned NumBytes,
   }
 }
 
+// Emit the fixed encodings used by GCC and Cosmopolitan's object tools.
+static void emitPortCosmoNops(MCStreamer &OS, unsigned NumBytes) {
+  static constexpr unsigned char Nops[10][9] = {
+      {},
+      {0x90},
+      {0x66, 0x90},
+      {0x0f, 0x1f, 0x00},
+      {0x0f, 0x1f, 0x40, 0x00},
+      {0x0f, 0x1f, 0x44, 0x00, 0x00},
+      {0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00},
+      {0x0f, 0x1f, 0x80, 0x00, 0x00, 0x00, 0x00},
+      {0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00},
+      {0x66, 0x0f, 0x1f, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00},
+  };
+
+  while (NumBytes) {
+    unsigned Size = std::min(NumBytes, 9U);
+    OS.emitBytes(
+        StringRef(reinterpret_cast<const char *>(Nops[Size]), Size));
+    NumBytes -= Size;
+  }
+}
+
 void X86AsmPrinter::LowerSTATEPOINT(const MachineInstr &MI,
                                     X86MCInstLower &MCIL) {
   assert(Subtarget->is64Bit() && "Statepoint currently only supports X86-64");
@@ -1308,7 +1331,10 @@ void X86AsmPrinter::LowerPATCHABLE_FUNCTION_ENTER(const MachineInstr &MI,
   const Function &F = MF->getFunction();
   if (F.hasFnAttribute("patchable-function-entry")) {
     unsigned Num = F.getFnAttributeAsParsedInteger("patchable-function-entry");
-    emitX86Nops(*OutStreamer, Num, Subtarget);
+    if (Subtarget->hasPortCosmo() && Subtarget->isTarget64BitLP64())
+      emitPortCosmoNops(*OutStreamer, Num);
+    else
+      emitX86Nops(*OutStreamer, Num, Subtarget);
     return;
   }
   // We want to emit the following pattern:
