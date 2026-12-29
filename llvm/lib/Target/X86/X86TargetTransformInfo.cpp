@@ -6795,6 +6795,11 @@ bool X86TTIImpl::areInlineCompatible(const Function *Caller,
       CallerSubtarget.getInlineIgnoreFeatures();
   FeatureBitset RealCallerBits = CallerBits & ~InlineIgnoreFeatures;
   FeatureBitset RealCalleeBits = CalleeBits & ~InlineIgnoreFeatures;
+  const FeatureBitset &InlineMustMatchFeatures =
+      CallerSubtarget.getInlineMustMatchFeatures();
+  if ((RealCallerBits & InlineMustMatchFeatures) !=
+      (RealCalleeBits & InlineMustMatchFeatures))
+    return false;
   if ((RealCallerBits & RealCalleeBits) != RealCalleeBits)
     return false;
 

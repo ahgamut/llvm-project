@@ -255,6 +255,29 @@ void BackendConsumer::HandleTranslationUnit(ASTContext &C) {
   if (!getModule())
     return;
 
+  if (LangOpts.PortCosmo &&
+      CI.getPreprocessor().isMacroDefined("__COSMOPOLITAN__")) {
+    const bool IsX86_64 =
+        C.getTargetInfo().getTriple().isX86_64() &&
+        getModule()->getDataLayout().getPointerSize() == 8;
+    for (Function &F : getModule()->functions()) {
+      if (F.isIntrinsic())
+        continue;
+      std::string Features;
+      if (F.hasFnAttribute("target-features"))
+        Features =
+            F.getFnAttribute("target-features").getValueAsString().str();
+      if (!Features.empty())
+        Features += ',';
+      Features += "+portcosmo";
+      F.addFnAttr("target-features", Features);
+      if (IsX86_64) {
+        F.addFnAttr(Attribute::NoRedZone);
+        F.addFnAttr("indirect-tls-seg-refs", "true");
+      }
+    }
+  }
+
   LLVMContext &Ctx = getModule()->getContext();
   std::unique_ptr<DiagnosticHandler> OldDiagnosticHandler =
     Ctx.getDiagnosticHandler();

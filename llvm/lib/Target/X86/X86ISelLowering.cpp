@@ -19829,6 +19829,49 @@ X86TargetLowering::LowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const {
   return LowerGlobalOrExternal(Op, DAG, /*ForCall=*/false, nullptr);
 }
 
+static bool UsePortCosmoTLS(SelectionDAG &DAG) {
+  const X86Subtarget &Subtarget = DAG.getSubtarget<X86Subtarget>();
+  return Subtarget.hasPortCosmo() && Subtarget.isTargetELF() &&
+         Subtarget.isTarget64BitLP64();
+}
+
+static SDValue GetPortCosmoTLS(SelectionDAG &DAG, SDLoc dl, EVT PtrVT,
+                               SDValue Chain, SDValue Offset = SDValue()) {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  const X86Subtarget &Subtarget = DAG.getSubtarget<X86Subtarget>();
+  bool HasOffset = Offset.getNode() != nullptr;
+  const char *Symbol = HasOffset ? "__add_tls_rax" : "__get_tls_rax";
+  SDValue Callee = DAG.getExternalSymbol(Symbol, PtrVT);
+  if (DAG.getTarget().getCodeModel() != CodeModel::Large)
+    Callee = DAG.getTargetExternalSymbol(Symbol, PtrVT, X86II::MO_NO_FLAG);
+
+  SDValue InGlue;
+  Chain = DAG.getCALLSEQ_START(Chain, 0, 0, dl);
+  if (HasOffset) {
+    Chain = DAG.getCopyToReg(Chain, dl, X86::RAX, Offset, InGlue);
+    InGlue = Chain.getValue(1);
+  }
+
+  SmallVector<SDValue, 4> Ops;
+  Ops.push_back(Chain);
+  Ops.push_back(Callee);
+  if (HasOffset)
+    Ops.push_back(DAG.getRegister(X86::RAX, PtrVT));
+  const uint32_t *Mask =
+      Subtarget.getRegisterInfo()->getCallPreservedMask(MF, CallingConv::C);
+  Ops.push_back(DAG.getRegisterMask(Mask));
+  if (InGlue.getNode())
+    Ops.push_back(InGlue);
+
+  SDVTList NodeTys = DAG.getVTList(MVT::Other, MVT::Glue);
+  Chain = DAG.getNode(X86ISD::CALL, dl, NodeTys, Ops);
+  Chain = DAG.getCALLSEQ_END(Chain, 0, 0, Chain.getValue(1), dl);
+  MFI.setHasCalls(true);
+  MFI.setAdjustsStack(true);
+  return DAG.getCopyFromReg(Chain, dl, X86::RAX, PtrVT, Chain.getValue(1));
+}
+
 static SDValue GetTLSADDR(SelectionDAG &DAG, GlobalAddressSDNode *GA,
                           const EVT PtrVT, unsigned ReturnReg,
                           unsigned char OperandFlags,
@@ -19891,6 +19934,9 @@ static SDValue GetTLSADDR(SelectionDAG &DAG, GlobalAddressSDNode *GA,
 
   if (!UseTLSDESC)
     return Ret;
+
+  if (UsePortCosmoTLS(DAG))
+    return GetPortCosmoTLS(DAG, dl, PtrVT, Ret.getValue(1), Ret);
 
   const X86Subtarget &Subtarget = DAG.getSubtarget<X86Subtarget>();
   unsigned Seg = Subtarget.is64Bit() ? X86AS::FS : X86AS::GS;
@@ -19966,14 +20012,17 @@ static SDValue LowerToTLSExecModel(GlobalAddressSDNode *GA, SelectionDAG &DAG,
                                    const EVT PtrVT, TLSModel::Model model,
                                    bool is64Bit, bool isPIC) {
   SDLoc dl(GA);
+  const bool PortCosmo = UsePortCosmoTLS(DAG);
 
-  // Get the Thread Pointer, which is %gs:0 (32-bit) or %fs:0 (64-bit).
-  Value *Ptr = Constant::getNullValue(
-      PointerType::get(*DAG.getContext(), is64Bit ? X86AS::FS : X86AS::GS));
-
-  SDValue ThreadPointer =
-      DAG.getLoad(PtrVT, dl, DAG.getEntryNode(), DAG.getIntPtrConstant(0, dl),
-                  MachinePointerInfo(Ptr));
+  SDValue ThreadPointer;
+  if (!PortCosmo) {
+    // Get the Thread Pointer, which is %gs:0 (32-bit) or %fs:0 (64-bit).
+    Value *Ptr = Constant::getNullValue(
+        PointerType::get(*DAG.getContext(), is64Bit ? X86AS::FS : X86AS::GS));
+    ThreadPointer = DAG.getLoad(
+        PtrVT, dl, DAG.getEntryNode(), DAG.getIntPtrConstant(0, dl),
+        MachinePointerInfo(Ptr));
+  }
 
   unsigned char OperandFlags = 0;
   // Most TLS accesses are not RIP relative, even on x86-64.  One exception is
@@ -19999,6 +20048,7 @@ static SDValue LowerToTLSExecModel(GlobalAddressSDNode *GA, SelectionDAG &DAG,
       DAG.getTargetGlobalAddress(GA->getGlobal(), dl, GA->getValueType(0),
                                  GA->getOffset(), OperandFlags);
   SDValue Offset = DAG.getNode(WrapperKind, dl, PtrVT, TGA);
+  SDValue Chain = DAG.getEntryNode();
 
   if (model == TLSModel::InitialExec) {
     if (isPIC && !is64Bit) {
@@ -20007,9 +20057,13 @@ static SDValue LowerToTLSExecModel(GlobalAddressSDNode *GA, SelectionDAG &DAG,
                            Offset);
     }
 
-    Offset = DAG.getLoad(PtrVT, dl, DAG.getEntryNode(), Offset,
+    Offset = DAG.getLoad(PtrVT, dl, Chain, Offset,
                          MachinePointerInfo::getGOT(DAG.getMachineFunction()));
+    Chain = Offset.getValue(1);
   }
+
+  if (PortCosmo)
+    return GetPortCosmoTLS(DAG, dl, PtrVT, Chain, Offset);
 
   // The address of the thread local variable is the add of the thread
   // pointer with the offset of the variable.
@@ -27930,6 +27984,8 @@ SDValue X86TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
     if (Subtarget.isTargetELF()) {
       SDLoc dl(Op);
       EVT PtrVT = Op.getValueType();
+      if (UsePortCosmoTLS(DAG))
+        return GetPortCosmoTLS(DAG, dl, PtrVT, DAG.getEntryNode());
       // Get the Thread Pointer, which is %gs:0 (32-bit) or %fs:0 (64-bit).
       Value *Ptr = Constant::getNullValue(PointerType::get(
           *DAG.getContext(), Subtarget.is64Bit() ? X86AS::FS : X86AS::GS));

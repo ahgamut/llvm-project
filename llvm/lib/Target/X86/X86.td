@@ -28,6 +28,10 @@ def Is16Bit : SubtargetFeature<"16bit-mode", "Is16Bit", "true",
 def IsX32 : SubtargetFeature<"x32", "IsX32", "true",
                              "64-bit with ILP32 programming model (e.g. x32 ABI)">;
 
+def FeaturePortCosmo : SubtargetFeature<"portcosmo", "HasPortCosmo", "true",
+                                        "Enable Cosmopolitan object-code integration",
+                                        [], InlineMustMatch>;
+
 //===----------------------------------------------------------------------===//
 // X86 Subtarget ISA features
 //===----------------------------------------------------------------------===//
