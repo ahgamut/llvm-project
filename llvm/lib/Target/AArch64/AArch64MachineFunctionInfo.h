@@ -89,6 +89,10 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
   /// _TLS_MODULE_BASE_ symbol.
   unsigned NumLocalDynamicTLSAccesses = 0;
 
+  /// Whether the missing fixed-x28 diagnostic has been emitted for this
+  /// function.
+  bool PortCosmoX28ErrorEmitted = false;
+
   /// FrameIndex for start of varargs area for arguments passed on the
   /// stack.
   int VarArgsStackIndex = 0;
@@ -242,6 +246,11 @@ class AArch64FunctionInfo final : public MachineFunctionInfo {
 
 public:
   AArch64FunctionInfo(const Function &F, const AArch64Subtarget *STI);
+
+  bool hasPortCosmoX28ErrorEmitted() const {
+    return PortCosmoX28ErrorEmitted;
+  }
+  void setPortCosmoX28ErrorEmitted() { PortCosmoX28ErrorEmitted = true; }
 
   MachineFunctionInfo *
   clone(BumpPtrAllocator &Allocator, MachineFunction &DestMF,

@@ -11470,7 +11470,20 @@ SDValue AArch64TargetLowering::getThreadPointer(const SDLoc &DL,
       PtrVT != MVT::i64)
     return DAG.getNode(AArch64ISD::THREAD_POINTER, DL, PtrVT);
 
-  MachineFrameInfo &MFI = DAG.getMachineFunction().getFrameInfo();
+  if (ST.isXRegisterReserved(28))
+    return DAG.getRegister(AArch64::X28, PtrVT);
+
+  MachineFunction &MF = DAG.getMachineFunction();
+  AArch64FunctionInfo *FI = MF.getInfo<AArch64FunctionInfo>();
+  if (!FI->hasPortCosmoX28ErrorEmitted()) {
+    FI->setPortCosmoX28ErrorEmitted();
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(),
+        "'-fportcosmo' with '__COSMOPOLITAN__' requires '-ffixed-x28'",
+        DL.getDebugLoc()));
+  }
+
+  MachineFrameInfo &MFI = MF.getFrameInfo();
   MFI.setHasCalls(true);
   MFI.setAdjustsStack(true);
 
