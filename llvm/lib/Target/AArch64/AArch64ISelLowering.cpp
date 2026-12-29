@@ -6624,10 +6624,8 @@ SDValue AArch64TargetLowering::LowerINTRINSIC_WO_CHAIN(SDValue Op,
   SDLoc DL(Op);
   switch (IntNo) {
   default: return SDValue();    // Don't custom lower most intrinsics.
-  case Intrinsic::thread_pointer: {
-    EVT PtrVT = getPointerTy(DAG.getDataLayout());
-    return DAG.getNode(AArch64ISD::THREAD_POINTER, DL, PtrVT);
-  }
+  case Intrinsic::thread_pointer:
+    return getThreadPointer(DL, DAG);
   case Intrinsic::aarch64_sve_whilewr_b:
     return DAG.getNode(ISD::LOOP_DEPENDENCE_WAR_MASK, DL, Op.getValueType(),
                        Op.getOperand(1), Op.getOperand(2),
@@ -11461,6 +11459,33 @@ SDValue AArch64TargetLowering::LowerELFTLSDescCallSeq(SDValue SymAddr,
   return DAG.getCopyFromReg(Chain, DL, AArch64::X0, PtrVT, Glue);
 }
 
+SDValue AArch64TargetLowering::getThreadPointer(const SDLoc &DL,
+                                                SelectionDAG &DAG) const {
+  const auto &ST = DAG.getSubtarget<AArch64Subtarget>();
+  EVT PtrVT = getPointerTy(DAG.getDataLayout());
+
+  const bool IsEL0 = !ST.useEL3ForTP() && !ST.useEL2ForTP() &&
+                     !ST.useEL1ForTP() && !ST.useROEL0ForTP();
+  if (!ST.hasPortCosmo() || !ST.isTargetELF() || !IsEL0 ||
+      PtrVT != MVT::i64)
+    return DAG.getNode(AArch64ISD::THREAD_POINTER, DL, PtrVT);
+
+  MachineFrameInfo &MFI = DAG.getMachineFunction().getFrameInfo();
+  MFI.setHasCalls(true);
+  MFI.setAdjustsStack(true);
+
+  ArgListTy Args;
+  TargetLowering::CallLoweringInfo CLI(DAG);
+  CLI.setDebugLoc(DL)
+      .setChain(DAG.getEntryNode())
+      .setLibCallee(CallingConv::C, Type::getInt64Ty(*DAG.getContext()),
+                    DAG.getExternalSymbol("__get_tls_x0", PtrVT),
+                    std::move(Args));
+
+  std::pair<SDValue, SDValue> CallResult = LowerCallTo(CLI);
+  return CallResult.first;
+}
+
 SDValue
 AArch64TargetLowering::LowerELFGlobalTLSAddress(SDValue Op,
                                                 SelectionDAG &DAG) const {
@@ -11495,7 +11520,7 @@ AArch64TargetLowering::LowerELFGlobalTLSAddress(SDValue Op,
   SDLoc DL(Op);
   const GlobalValue *GV = GA->getGlobal();
 
-  SDValue ThreadBase = DAG.getNode(AArch64ISD::THREAD_POINTER, DL, PtrVT);
+  SDValue ThreadBase = getThreadPointer(DL, DAG);
 
   if (Model == TLSModel::LocalExec) {
     return LowerELFTLSLocalExec(GV, ThreadBase, DL, DAG);

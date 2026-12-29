@@ -724,6 +724,10 @@ def FeatureExecuteOnly : SubtargetFeature<"execute-only",
                                           "execute only code.",
                                           [], InlineInverse>;
 
+def FeaturePortCosmo : SubtargetFeature<"portcosmo", "HasPortCosmo", "true",
+                                        "Enable Cosmopolitan object-code integration",
+                                        [], InlineMustMatch>;
+
 foreach i = {1-7,9-15,18,20-28} in
     def FeatureReserveX#i : SubtargetFeature<"reserve-x"#i, "ReserveXRegister["#i#"]", "true",
                                              "Reserve X"#i#", making it unavailable "
