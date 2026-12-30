@@ -3267,6 +3267,53 @@ void AArch64AsmPrinter::emitInstruction(const MachineInstr *MI) {
     assert(!AArch64InstrInfo::isTailCallReturnInst(*MI) &&
            "Unhandled tail call instruction");
     break;
+  case AArch64::MOVbaseTLSPortCosmo: {
+    Register DstReg = MI->getOperand(0).getReg();
+    assert(DstReg.isPhysical() && "TLS pseudo must be emitted after RA");
+    const bool IsLR = DstReg == AArch64::LR;
+    const MCRegister SpillReg = IsLR ? AArch64::X0 : AArch64::LR;
+    const unsigned DstRegNo =
+        STI->getRegisterInfo()->getEncodingValue(DstReg);
+    const unsigned HelperRegNo = IsLR ? 0 : DstRegNo;
+
+    // TLSCC getters preserve every register except their destination. Emit
+    // the call only now so earlier passes retain the thread-pointer state.
+    if (OutStreamer->hasRawTextSupport()) {
+      SmallString<128> Text;
+      raw_svector_ostream OS(Text);
+      const char *SpillRegName = IsLR ? "x0" : "x30";
+      OS << "\tstr\t" << SpillRegName << ", [sp, -16]!\n"
+         << "\tbl\t__get_tls_x" << HelperRegNo << '\n';
+      if (IsLR)
+        OS << "\tmov\tx30, x0\n";
+      OS << "\tldr\t" << SpillRegName << ", [sp], 16\n";
+      OutStreamer->emitRawText(StringRef(OS.str()));
+      return;
+    }
+
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::STRXpre)
+                       .addReg(AArch64::SP)
+                       .addReg(SpillReg)
+                       .addReg(AArch64::SP)
+                       .addImm(-16));
+    auto *Sym = MCSymbolRefExpr::create(
+        OutContext.getOrCreateSymbol(Twine("__get_tls_x") +
+                                     Twine(HelperRegNo)),
+        OutContext);
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::BL).addExpr(Sym));
+    if (IsLR)
+      emitMovXReg(AArch64::LR, AArch64::X0);
+    EmitToStreamer(*OutStreamer,
+                   MCInstBuilder(AArch64::LDRXpost)
+                       .addReg(AArch64::SP)
+                       .addReg(SpillReg)
+                       .addReg(AArch64::SP)
+                       .addImm(16));
+    return;
+  }
+
   case AArch64::READ_REGISTER_GPR64:
     // Read of a named GPR: emit "mov Xt, Xn" (ORR Xt, XZR, Xn). The source
     // register is encoded as an immediate operand so that earlier passes do not

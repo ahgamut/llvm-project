@@ -11466,37 +11466,10 @@ SDValue AArch64TargetLowering::getThreadPointer(const SDLoc &DL,
 
   const bool IsEL0 = !ST.useEL3ForTP() && !ST.useEL2ForTP() &&
                      !ST.useEL1ForTP() && !ST.useROEL0ForTP();
-  if (!ST.hasPortCosmo() || !ST.isTargetELF() || !IsEL0 ||
-      PtrVT != MVT::i64)
-    return DAG.getNode(AArch64ISD::THREAD_POINTER, DL, PtrVT);
+  if (ST.hasPortCosmo() && ST.isTargetELF() && IsEL0 && PtrVT == MVT::i64)
+    return DAG.getNode(AArch64ISD::PORTCOSMO_THREAD_POINTER, DL, PtrVT);
 
-  if (ST.isXRegisterReserved(28))
-    return DAG.getRegister(AArch64::X28, PtrVT);
-
-  MachineFunction &MF = DAG.getMachineFunction();
-  AArch64FunctionInfo *FI = MF.getInfo<AArch64FunctionInfo>();
-  if (!FI->hasPortCosmoX28ErrorEmitted()) {
-    FI->setPortCosmoX28ErrorEmitted();
-    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
-        MF.getFunction(),
-        "'-fportcosmo' with '__COSMOPOLITAN__' requires '-ffixed-x28'",
-        DL.getDebugLoc()));
-  }
-
-  MachineFrameInfo &MFI = MF.getFrameInfo();
-  MFI.setHasCalls(true);
-  MFI.setAdjustsStack(true);
-
-  ArgListTy Args;
-  TargetLowering::CallLoweringInfo CLI(DAG);
-  CLI.setDebugLoc(DL)
-      .setChain(DAG.getEntryNode())
-      .setLibCallee(CallingConv::C, Type::getInt64Ty(*DAG.getContext()),
-                    DAG.getExternalSymbol("__get_tls_x0", PtrVT),
-                    std::move(Args));
-
-  std::pair<SDValue, SDValue> CallResult = LowerCallTo(CLI);
-  return CallResult.first;
+  return DAG.getNode(AArch64ISD::THREAD_POINTER, DL, PtrVT);
 }
 
 SDValue

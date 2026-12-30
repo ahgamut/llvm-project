@@ -263,6 +263,14 @@ unsigned AArch64InstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
     NumBytes = 24;
     break;
 
+  case AArch64::MOVbaseTLSPortCosmo: {
+    Register DstReg = MI.getOperand(0).getReg();
+    if (!DstReg.isPhysical())
+      return 16;
+    // Three instructions normally, four when the destination is LR.
+    return DstReg == AArch64::LR ? 16 : 12;
+  }
+
   case AArch64::SPACE:
     NumBytes = MI.getOperand(1).getImm();
     break;

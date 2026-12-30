@@ -878,6 +878,8 @@ def AArch64fccmp     : SDNode<"AArch64ISD::FCCMP", SDT_AArch64FCCMP>;
 // Pointer to the thread's local storage area. Materialised from TPIDR_EL0 on
 // ELF.
 def AArch64threadpointer : SDNode<"AArch64ISD::THREAD_POINTER", SDTPtrLeaf>;
+def AArch64portcosmo_threadpointer
+    : SDNode<"AArch64ISD::PORTCOSMO_THREAD_POINTER", SDTPtrLeaf>;
 
 // Floating point comparison
 def AArch64fcmp         : SDNode<"AArch64ISD::FCMP", SDT_AArch64FCmp>;
@@ -2498,6 +2500,14 @@ def : Pat<(AArch64mrs imm:$id),
 // TPIDR_EL0.
 def MOVbaseTLS : Pseudo<(outs GPR64:$dst), (ins),
                        [(set GPR64:$dst, AArch64threadpointer)]>, Sched<[WriteSys]>;
+
+// Emitted as a TLSCC-compatible helper call by AArch64AsmPrinter after all
+// machine-instruction passes. The size is refined by getInstSizeInBytes().
+def MOVbaseTLSPortCosmo : Pseudo<(outs GPR64:$dst), (ins),
+                       [(set GPR64:$dst, AArch64portcosmo_threadpointer)]>,
+                       Sched<[WriteSys]> {
+  let Size = 16;
+}
 
 // This gets lowered into a 24-byte instruction sequence
 let Defs = [ X9, X16, X17, NZCV ], Size = 24 in {
